@@ -56,7 +56,7 @@ func main() {
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
 	// Initialize Readline for history and arrow key support
-	rl, err := readline.New([]string{".opc_history"}, 0)
+	rl, err := readline.New(".opc_history")
 	if err != nil {
 		fmt.Printf("Warning: Readline initialization failed, falling back to basic mode: %v\n", err)
 	}

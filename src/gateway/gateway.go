@@ -103,6 +103,8 @@ func (g *OpcGateway) handleDispatch(w http.ResponseWriter, r *http.Request) {
 		action = "PING"
 	} else if strings.Contains(strings.ToUpper(finalCmd), "EXEC") {
 		action = "EXEC"
+	} else if strings.Contains(strings.ToUpper(finalCmd), "STATUS") {
+		action = "STATUS"
 	}
 
 	respChan := g.Kernel.Dispatch(req.ID, action, finalCmd)

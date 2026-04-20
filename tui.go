@@ -1,24 +1,24 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
-
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 )
 
-// API Models
+// Request matches the Gateway API schema
 type Request struct {
 	ID      string `json:"id"`
 	Command string `json:"command"`
 }
 
+// Response matches the Gateway API schema
 type Response struct {
 	ID        string      `json:"id"`
 	Success   bool        `json:"success"`
@@ -28,100 +28,93 @@ type Response struct {
 	Verified  bool        `json:"verified"`
 }
 
+// ANSI Colors
+const (
+	Reset  = "\033[0m"
+	Red    = "\033[31m"
+	Green  = "\033[32m"
+	Yellow = "\033[33m"
+	Blue   = "\033[34m"
+	Cyan   = "\033[36m"
+	Bold   = "\033[1m"
+	Clear  = "\033[H\033[J"
+)
+
+func printHeader() {
+	fmt.Print(Clear)
+	fmt.Printf("%s====================================================%s\n", Blue+Bold, Reset)
+	fmt.Printf("%s🚀  OpenPC System TUI v0.2 [Stable CLI Mode]%s\n", Cyan+Bold, Reset)
+	fmt.Printf("   Connected to: http://localhost:8080\n")
+	fmt.Printf("%s====================================================%s\n", Blue+Bold, Reset)
+	fmt.Println("Type 'exit' to quit, 'help' for instructions")
+}
+
 func main() {
-	// 1. Initialize UI Framework
-	app := tview.NewApplication()
+	printHeader()
 
-	// 2. Layout Components
-	// Status Bar (Top)
-	statusBar := tview.NewTextView().
-		SetDynamicColors(true).
-		SetTextAlign(tview.AlignCenter).
-		SetText("🚀 OpenPC System TUI v0.2 [Remote Mode] | Status: Connected to :8080")
-
-	// Log Area (Center)
-	logView := tview.NewTextView().
-		SetDynamicColors(true).
-		SetRegions(true).
-		SetChangedFunc(func() {
-			app.Draw()
-		})
-	logView.SetBorder(true).SetTitle(" Physical Execution Log ")
-
-	// Input Field (Bottom)
-	inputField := tview.NewInputField().
-		SetLabel(" [OPC-Shell] > ").
-		SetFieldWidth(0)
-
-	// Layout Setup
-	flex := tview.NewFlex().
-		SetDirection(tview.FlexRow).
-		AddItem(statusBar, 1, 0, false).
-		AddItem(logView, 0, 1, false).
-		AddItem(inputField, 1, 0, true)
-
-	// 3. API Client Logic
 	gatewayURL := "http://localhost:8080/api/dispatch"
+	scanner := bufio.NewScanner(os.Stdin)
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 
-	// Handle Input Submission
-	inputField.SetDoneFunc(func(key tcell.Key) {
-		if key == tcell.KeyEnter {
-			input := inputField.GetText()
-			if input == "" {
-				return
-			}
-			
-			// Echo input to log
-			fmt.Fprintf(logView, "[green]User:[white] %s\n", input)
-			inputField.SetText("")
-
-			if strings.ToLower(input) == "exit" {
-				app.Stop()
-				return
-			}
-			if strings.ToLower(input) == "help" {
-				fmt.Fprintf(logView, "[yellow]Help: PING, EXEC <<cmdcmd>, STATUS, exit\n")
-				return
-			}
-
-			// Async API Call to prevent UI freezing
-			go func(cmd string) {
-				reqID := fmt.Sprintf("tui-%d", time.Now().UnixNano())
-				reqBody := Request{ID: reqID, Command: cmd}
-				jsonData, _ := json.Marshal(reqBody)
-
-				resp, err := httpClient.Post(gatewayURL, "application/json", bytes.NewBuffer(jsonData))
-				if err != nil {
-					fmt.Fprintf(logView, "[red]🌐 Connection Error: %v\n", err)
-					return
-				}
-				defer resp.Body.Close()
-
-				body, _ := io.ReadAll(resp.Body)
-				var systemResp Response
-				if err := json.Unmarshal(body, &systemResp); err != nil {
-					fmt.Fprintf(logView, "[red]❌ Protocol Error: %v\n", err)
-					return
-				}
-
-				// Render response according to la-physics
-				if !systemResp.Success {
-					fmt.Fprintf(logView, "[red]🔴 System Error: %s\n", systemResp.Error)
-				} else {
-					if strings.Contains(strings.ToUpper(cmd), "EXEC") {
-						fmt.Fprintf(logView, "[green]✅ Result Verified: %v | Duration: %s\n[white]%v\n", 
-							systemResp.Verified, systemResp.Duration, systemResp.Data)
-					} else {
-						fmt.Fprintf(logView, "[blue]✨ Kernel Response: %v\n", systemResp.Data)
-					}
-				}
-			}(input)
+	for {
+		fmt.Printf("\n%s[OPC-Shell]%s > ", Cyan+Bold, Reset)
+		if !scanner.Scan() {
+			break
 		}
-	})
+		input := scanner.Text()
 
-	// Start Application
-	if err := app.SetRoot(flex, true).Run(); err != nil {
-		panic(err)
+		if strings.ToLower(input) == "exit" {
+			fmt.Println("Disconnecting from Gateway... Goodbye!")
+			break
+		}
+		if strings.ToLower(input) == "help" {
+			fmt.Printf("\n%sAvailable Commands:%s\n", Yellow+Bold, Reset)
+			fmt.Println("  PING          - Test kernel connectivity")
+			fmt.Println("  EXEC <<cmdcmd>    - Execute a physical shell command")
+			fmt.Println("  STATUS        - Check system health")
+			fmt.Println("  exit          - Power off")
+			continue
+		}
+
+		// --- THE REMOTE PHYSICAL LOOP ---
+
+		// 1. Package request
+		reqID := fmt.Sprintf("tui-%d", time.Now().UnixNano())
+		reqBody := Request{
+			ID:      reqID,
+			Command: input,
+		}
+		jsonData, _ := json.Marshal(reqBody)
+
+		// 2. Dispatch to Gateway
+		fmt.Printf("%s[Snd] Sending to Gateway...%s\n", Blue, Reset)
+		resp, err := httpClient.Post(gatewayURL, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			fmt.Printf("%s🌐 [Connection Error]: %v%s\n", Red, err, Reset)
+			continue
+		}
+
+		// 3. Parse Response
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		var systemResp Response
+		if err := json.Unmarshal(body, &systemResp); err != nil {
+			fmt.Printf("%s❌ [Protocol Error]: Failed to decode response: %v%s\n", Red, err, Reset)
+			continue
+		}
+
+		// 4. Display Result
+		if !systemResp.Success {
+			fmt.Printf("%s🔴 [System Error]: %s%s\n", Red+Bold, systemResp.Error, Reset)
+			continue
+		}
+
+		if strings.Contains(strings.ToUpper(input), "EXEC") {
+			fmt.Printf("%s✅ [Result] Verified: %v | Duration: %s%s\n", Green+Bold, systemResp.Verified, systemResp.Duration, Reset)
+			fmt.Printf("%s%v%s\n", Bold, systemResp.Data, Reset)
+		} else {
+			fmt.Printf("%s✨ [Kernel] Response: %v%s\n", Blue+Bold, systemResp.Data, Reset)
+		}
 	}
 }

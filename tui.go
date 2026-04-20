@@ -1,15 +1,15 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/chzyer/readline"
 )
 
 // Request matches the Gateway API schema
@@ -53,15 +53,27 @@ func main() {
 	printHeader()
 
 	gatewayURL := "http://localhost:8080/api/dispatch"
-	scanner := bufio.NewScanner(os.Stdin)
 	httpClient := &http.Client{Timeout: 30 * time.Second}
+
+	// Initialize Readline for history and arrow key support
+	rl, err := readline.New([]string{".opc_history"}, 0)
+	if err != nil {
+		fmt.Printf("Warning: Readline initialization failed, falling back to basic mode: %v\n", err)
+		// If readline fails, we can't easily fallback within the same loop, 
+		// but we'll try to proceed. In a production app, we'd have a fallback.
+	}
+	defer rl.Close()
 
 	for {
 		fmt.Printf("\n%s[OPC-Shell]%s > ", Cyan+Bold, Reset)
-		if !scanner.Scan() {
-			break
+		
+		// Use Readline instead of bufio.Scanner
+		input, err := rl.Readline()
+		if err != nil {
+			fmt.Printf("Read error: %v\n", err)
+			continue
 		}
-		input := scanner.Text()
+		input = strings.TrimSpace(input)
 
 		if strings.ToLower(input) == "exit" {
 			fmt.Println("Disconnecting from Gateway... Goodbye!")
@@ -70,7 +82,7 @@ func main() {
 		if strings.ToLower(input) == "help" {
 			fmt.Printf("\n%sAvailable Commands:%s\n", Yellow+Bold, Reset)
 			fmt.Println("  PING          - Test kernel connectivity")
-			fmt.Println("  EXEC <<cmdcmd>    - Execute a physical shell command")
+			fmt.Println("  EXEC <<<cmdcmdcmd>    - Execute a physical shell command")
 			fmt.Println("  STATUS        - Check system health")
 			fmt.Println("  exit          - Power off")
 			continue

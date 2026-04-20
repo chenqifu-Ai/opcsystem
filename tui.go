@@ -2,37 +2,42 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strings"
-
-	"github.com/openpc/system/src/executor"
-	"github.com/openpc/system/src/gene"
-	"github.com/openpc/system/src/kernel"
-	"github.com/openpc/system/src/pure"
+	"time"
 )
+
+// Request matches the Gateway API schema
+type Request struct {
+	ID      string `json:"id"`
+	Command string `json:"command"`
+}
+
+// Response matches the Gateway API schema
+type Response struct {
+	ID        string      `json:"id"`
+	Success   bool        `json:"success"`
+	Data      interface{} `json:"data,omitempty"`
+	Error     string      `json:"error,omitempty"`
+	Duration  string      `json:"duration,omitempty"`
+	Verified  bool        `json:"verified"`
+}
 
 func main() {
 	fmt.Println("====================================================")
-	fmt.Println("🚀  Welcome to OpenPC System TUI (v0.1 Alpha)")
-	fmt.Println("   Core: Deterministic | Pure | Evolutionary")
+	fmt.Println("🚀  OpenPC System TUI (Remote Client Mode)")
+	fmt.Println("   Connected to: http://localhost:8080")
 	fmt.Println("====================================================")
 	fmt.Println("Type 'exit' to quit, 'help' for instructions")
 
-	// 1. Initialize System Components
-	pipeline := pure.NewPurePipeline()
-	pipeline.AddFilter(&pure.SyntaxFilter{})
-	pipeline.AddFilter(&pure.SemanticFilter{AllowedActions: []string{"EXEC", "PING", "STATUS"}})
-	pipeline.AddFilter(&pure.BoundaryFilter{Blacklist: []string{"/etc/passwd", "/root/.ssh"}})
-	pipeline.AddFilter(&pure.ContextFilter{DeviceFingerprint: "OPC-TUI-MASTER"})
-
-	k := kernel.NewKernel(100, 1000)
-	k.Start()
-
-	execEngine := executor.NewOpcExecutor("/tmp/opc-sandbox")
-	geneStore := gene.NewGeneStore("/root/downloads/opcsystem/genes.json")
-
+	gatewayURL := "http://localhost:8080/api/dispatch"
 	scanner := bufio.NewScanner(os.Stdin)
+	httpClient := &http.Client{Timeout: 30 * time.Second}
 
 	for {
 		fmt.Print("\n[OPC-Shell] > ")
@@ -42,76 +47,56 @@ func main() {
 		input := scanner.Text()
 
 		if strings.ToLower(input) == "exit" {
-			fmt.Println("Shutting down OpenPC System... Goodbye!")
+			fmt.Println("Disconnecting from Gateway... Goodbye!")
 			break
 		}
 		if strings.ToLower(input) == "help" {
 			fmt.Println("\nAvailable Commands:")
 			fmt.Println("  PING          - Test kernel connectivity")
-			fmt.Println("  EXEC <<cmdcmd>    - Execute a physical shell command")
+			fmt.Println("  EXEC <<<cmdcmdcmd>    - Execute a physical shell command")
 			fmt.Println("  STATUS        - Check system health")
 			fmt.Println("  exit          - Power off")
 			continue
 		}
 
-		// --- THE PHYSICAL LOOP ---
+		// --- THE REMOTE PHYSICAL LOOP ---
 
-		// 1. Purification
-		cleaned, err := pipeline.Process(input)
+		// 1. Package request
+		reqID := fmt.Sprintf("tui-%d", time.Now().UnixNano())
+		reqBody := Request{
+			ID:      reqID,
+			Command: input,
+		}
+		jsonData, _ := json.Marshal(reqBody)
+
+		// 2. Dispatch to Gateway
+		resp, err := httpClient.Post(gatewayURL, "application/json", bytes.NewBuffer(jsonData))
 		if err != nil {
-			fmt.Printf("🛡️  [PureLayer] Blocked: %v\n", err)
+			fmt.Printf("🌐 [Connection Error]: %v\n", err)
 			continue
 		}
 
-		// 2. Gene Recall
-		finalCmd := cleaned.(string)
-		if replacement, found := geneStore.Recall(finalCmd); found {
-			fmt.Printf("🧬 [GeneStore] Recall success! Bypassing to: %s\n", replacement)
-			finalCmd = replacement
-		}
+		// 3. Parse Response
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
 
-		// 3. Kernel Dispatch
-		action := "UNKNOWN"
-		if strings.Contains(strings.ToUpper(finalCmd), "PING") {
-			action = "PING"
-		} else if strings.Contains(strings.ToUpper(finalCmd), "EXEC") {
-			action = "EXEC"
-		}
-
-		respChan := k.Dispatch("tui-req", action, finalCmd)
-		resp := <-respChan
-
-		if !resp.Success && action != "EXEC" {
-			fmt.Printf("❌ [Kernel] Error: %v\n", resp.Error)
+		var systemResp Response
+		if err := json.Unmarshal(body, &systemResp); err != nil {
+			fmt.Printf("❌ [Protocol Error]: Failed to decode response: %v\n", err)
 			continue
 		}
 
-		// 4. Physical Execution (if action is EXEC)
-		if action == "EXEC" {
-			// Simple parsing to get the actual shell command after "EXEC "
-			cmdPart := strings.TrimPrefix(strings.ToUpper(finalCmd), "EXEC ")
-			// For TUI, we use the original input's command part if EXEC was present
-			// In v0.1, we assume the user types "EXEC ls -la"
-			actualCmd := strings.TrimPrefix(finalCmd, "[OPC-TUI-MASTER] EXEC ")
-			actualCmd = strings.TrimPrefix(actualCmd, "EXEC ")
+		// 4. Display Result (Maintaining original TUI experience)
+		if !systemResp.Success {
+			fmt.Printf("🔴 [System Error]: %s\n", systemResp.Error)
+			continue
+		}
 
-			fmt.Printf("⚙️  [Executor] Running: %s\n", actualCmd)
-			
-			// Use a generic validator for TUI: any exit code 0 is a success
-			validator := func(res executor.ExecutionResult) bool {
-				return res.ExitCode == 0
-			}
-
-			result, verified := execEngine.VerifyAndLearn(actualCmd, validator)
-			
-			if verified {
-				fmt.Printf("✅ [Result] Success in %v\n%s\n", result.Duration, result.Stdout)
-			} else {
-				fmt.Printf("🔴 [Result] Failed (Exit %d). Duration: %v\n%s\n", result.ExitCode, result.Duration, result.Stdout)
-				fmt.Println("💡 Tip: System can now 'evolve' this failure if a correct path is provided.")
-			}
+		// Logic to distinguish output style based on command
+		if strings.Contains(strings.ToUpper(input), "EXEC") {
+			fmt.Printf("✅ [Result] Verified: %v | Duration: %s\n%v\n", systemResp.Verified, systemResp.Duration, systemResp.Data)
 		} else {
-			fmt.Printf("✨ [Kernel] Response: %v\n", resp.Data)
+			fmt.Printf("✨ [Kernel] Response: %v\n", systemResp.Data)
 		}
 	}
 }

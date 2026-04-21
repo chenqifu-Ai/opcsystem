@@ -3,6 +3,7 @@ package pure
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // FilterResult represents the outcome of a filter stage
@@ -20,7 +21,8 @@ type PureFilter interface {
 
 // PurePipeline manages the sequence of filters
 type PurePipeline struct {
-	filters []PureFilter
+	filters     []PureFilter
+	LastLatency time.Duration
 }
 
 func NewPurePipeline() *PurePipeline {
@@ -35,14 +37,17 @@ func (p *PurePipeline) AddFilter(f PureFilter) {
 
 // Process runs the input through the multi-stage purification pipeline
 func (p *PurePipeline) Process(input interface{}) (interface{}, error) {
+	start := time.Now()
 	current := input
 	for _, filter := range p.filters {
 		res := filter.Filter(current)
 		if !res.Passed {
+			p.LastLatency = time.Since(start)
 			return nil, fmt.Errorf("[%s] purification failed: %s", filter.Name(), res.Reason)
 		}
 		current = res.Cleaned
 	}
+	p.LastLatency = time.Since(start)
 	return current, nil
 }
 

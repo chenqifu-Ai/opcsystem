@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// logWithTimestamp 添加时间戳的日志函数
+func logWithTimestamp(format string, args ...interface{}) {
+	timestamp := time.Now().Format("2006-01-02 15:04:05")
+	message := fmt.Sprintf(format, args...)
+	fmt.Printf("[%s] %s\n", timestamp, message)
+}
+
 // ExecutionResult represents the physical outcome of a code execution
 type ExecutionResult struct {
 	Stdout     string
@@ -65,10 +72,10 @@ func (e *OpcExecutor) VerifyAndLearn(command string, validator PhysicalValidator
 	result.IsVerified = verified
 	
 	if !verified {
-		fmt.Printf("[Executor] 🔴 Verification failed for command: %s\n", command)
+		logWithTimestamp("[Executor] 🔴 Verification failed for command: %s", command)
 		// In a full implementation, this would trigger a 'Gene Update' to the SOP
 	} else {
-		fmt.Printf("[Executor] 🟢 Verification passed in %v\n", result.Duration)
+		logWithTimestamp("[Executor] 🟢 Verification passed in %v", result.Duration)
 	}
 	
 	return result, verified

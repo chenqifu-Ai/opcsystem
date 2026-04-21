@@ -1,0 +1,36 @@
+# Binaries
+opc-gateway*
+opc-tui*
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Logs
+*.log
+*.pid
+
+# Config files (can be customized)
+config.json
+# config.yaml  # Keep this as example config
+
+# Dependencies
+go.sum
+
+# Backup files
+*.backup
+*-old
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+/tmp/
+/temp/

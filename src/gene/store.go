@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+// logWithTimestamp 添加时间戳的日志函数
+func logWithTimestamp(format string, args ...interface{}) {
+	timestamp := time.Now().Format("2006-01-02 15:04:05")
+	message := fmt.Sprintf(format, args...)
+	fmt.Printf("[%s] %s\n", timestamp, message)
+}
+
 // Gene represents a learned pattern from a failed or successful execution
 type Gene struct {
 	Pattern       string    `json:"pattern"`       // The trigger pattern (e.g., a command or error)
@@ -68,7 +75,7 @@ func (s *GeneStore) Evolve(pattern, correctPath, reason string) {
 		Confidence:    1.0,
 	}
 	s.save()
-	fmt.Printf("[GeneStore] 🧬 Evolution complete: Pattern [%s] -> CorrectPath [%s]\n", pattern, correctPath)
+	logWithTimestamp("[GeneStore] 🧬 Evolution complete: Pattern [%s] -> CorrectPath [%s]", pattern, correctPath)
 }
 
 // Recall checks if a gene exists for the given pattern to bypass failure

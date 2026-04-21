@@ -2,27 +2,35 @@ package main
 
 import (
 	"fmt"
+	"time"
 	"github.com/openpc/system/src/kernel"
 )
 
+// logWithTimestamp 添加时间戳的日志函数
+func logWithTimestamp(format string, args ...interface{}) {
+	timestamp := time.Now().Format("2006-01-02 15:04:05")
+	message := fmt.Sprintf(format, args...)
+	fmt.Printf("[%s] %s\n", timestamp, message)
+}
+
 func main() {
-	fmt.Println("🚀 OpenPC System Kernel v0.1 Alpha - Physical Boot")
+	logWithTimestamp("🚀 OpenPC System Kernel v0.1 Alpha - Physical Boot")
 	
 	// Initialize Kernel: Buffer=100, StateHistory=1000
 	k := kernel.NewKernel(100, 1000)
 	k.Start()
 
 	// Test Case 1: Deterministic PING
-	fmt.Println("\n--- Test Case 1: Physical PING ---")
+	logWithTimestamp("--- Test Case 1: Physical PING ---")
 	respChan := k.Dispatch("req-001", "PING", nil)
 	resp := <-respChan
-	fmt.Printf("Result: Success=%v, Data=%v, Error=%v\n", resp.Success, resp.Data, resp.Error)
+	logWithTimestamp("Result: Success=%v, Data=%v, Error=%v", resp.Success, resp.Data, resp.Error)
 
 	// Test Case 2: Unknown Action (Error Path)
-	fmt.Println("\n--- Test Case 2: Invalid Action ---")
+	logWithTimestamp("--- Test Case 2: Invalid Action ---")
 	respChan2 := k.Dispatch("req-002", "UNKNOWN", nil)
 	resp2 := <-respChan2
-	fmt.Printf("Result: Success=%v, Data=%v, Error=%v\n", resp2.Success, resp2.Data, resp2.Error)
+	logWithTimestamp("Result: Success=%v, Data=%v, Error=%v", resp2.Success, resp2.Data, resp2.Error)
 
-	fmt.Println("\n✅ Kernel Basic Functional Test Completed")
+	logWithTimestamp("✅ Kernel Basic Functional Test Completed")
 }

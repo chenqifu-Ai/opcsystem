@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// logWithTimestamp 添加时间戳的日志函数
+func logWithTimestamp(format string, args ...interface{}) {
+	timestamp := time.Now().Format("2006-01-02 15:04:05")
+	message := fmt.Sprintf(format, args...)
+	fmt.Printf("[%s] %s\n", timestamp, message)
+}
+
 // State represents the physical state of the system at a given timestamp
 type State struct {
 	Timestamp int64
@@ -14,10 +21,11 @@ type State struct {
 
 // OpcKernel is the deterministic scheduler kernel
 type OpcKernel struct {
-	mu            sync.RWMutex
+	Mu            sync.RWMutex
 	stateMirror   []State
 	maxStates     int
-	linearQueue   chan Command
+	LinearQueue   chan Command
+	LastLatency   time.Duration
 }
 
 // Command represents a linearized system instruction
@@ -39,14 +47,14 @@ func NewKernel(bufferSize int, maxStateHistory int) *OpcKernel {
 	return &OpcKernel{
 		stateMirror: make([]State, 0),
 		maxStates:   maxStateHistory,
-		linearQueue: make(chan Command, bufferSize),
+		LinearQueue: make(chan Command, bufferSize),
 	}
 }
 
 // Start begins the linearized command processing loop
 func (k *OpcKernel) Start() {
 	go func() {
-		for cmd := range k.linearQueue {
+		for cmd := range k.LinearQueue {
 			k.processCommand(cmd)
 		}
 	}()
@@ -60,26 +68,32 @@ func (k *OpcKernel) processCommand(cmd Command) {
 	k.snapshotState()
 
 	// 2. Physical Execution (Deterministic path)
-	fmt.Printf("[Kernel] Processing Command %s: %s\n", cmd.ID, cmd.Action)
+	logWithTimestamp("[Kernel] Processing Command %s: %s", cmd.ID, cmd.Action)
 	
 	// Simplified execution logic for v0.1 Alpha
 	var resp Response
-	if cmd.Action == "PING" {
+	switch cmd.Action {
+	case "PING":
 		resp = Response{Success: true, Data: "PONG"}
-	} else {
+	case "STATUS":
+		resp = Response{Success: true, Data: "System Healthy | Kernel: Deterministic | Memory: Stable"}
+	default:
 		resp = Response{Success: false, Error: fmt.Errorf("unknown action: %s", cmd.Action)}
 	}
 
 	duration := time.Since(start)
-	fmt.Printf("[Kernel] Command %s completed in %v\n", cmd.ID, duration)
+	k.Mu.Lock()
+	k.LastLatency = duration
+	k.Mu.Unlock()
+	logWithTimestamp("[Kernel] Command %s completed in %v", cmd.ID, duration)
 	
 	cmd.Response <- resp
 }
 
 // snapshotState saves the current physical state to the mirror for rollback
 func (k *OpcKernel) snapshotState() {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	k.Mu.Lock()
+	defer k.Mu.Unlock()
 
 	state := State{
 		Timestamp: time.Now().UnixNano(),
@@ -95,7 +109,7 @@ func (k *OpcKernel) snapshotState() {
 // Dispatch sends a command to the linear queue
 func (k *OpcKernel) Dispatch(id, action string, payload interface{}) chan Response {
 	respChan := make(chan Response, 1)
-	k.linearQueue <- Command{
+	k.LinearQueue <- Command{
 		ID:       id,
 		Action:   action,
 		Payload:  payload,

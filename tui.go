@@ -148,7 +148,7 @@ func main() {
 	fmt.Printf("%s%s%s\n", Blue, strings.Repeat("=", 50), Reset)
 	fmt.Println("Type 'exit' to quit, 'help' for instructions")
 
-	// --- ASYNC STATUS UPDATER ---
+	// --- ASYNC STATUS UPDATER (只获取状态，不自动刷新显示) ---
 	go func() {
 		for {
 			resp, err := httpClient.Get(statusURL)
@@ -156,11 +156,10 @@ func main() {
 				var s SystemStatus
 				if err := json.NewDecoder(resp.Body).Decode(&s); err == nil {
 					currentStatus = s
-					renderStatusBar()
 				}
 				resp.Body.Close()
 			}
-			time.Sleep(1 * time.Second)
+			time.Sleep(2 * time.Second)
 		}
 	}()
 

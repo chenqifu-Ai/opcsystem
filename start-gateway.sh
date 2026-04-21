@@ -62,7 +62,8 @@ get_config_port() {
 # 检查端口是否被占用
 check_port() {
     local port=$1
-    if netstat -tuln | grep ":$port" >/dev/null 2>&1; then
+    # 使用nc命令检查端口连接
+    if nc -z 127.0.0.1 "$port" 2>/dev/null; then
         return 0 # 端口被占用
     else
         return 1 # 端口空闲
